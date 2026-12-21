@@ -271,7 +271,7 @@ textarea{background:var(--card2);border:1px solid var(--line);border-radius:9px;
     <button data-tab="ex">Exercices</button>
     <button data-tab="fmt">Formats</button>
     <button data-tab="ses">Séances</button>
-    <button data-tab="stats">Stats</button>
+    <button data-tab="run">Course</button>
     <button data-tab="goals">Objectifs</button>
     <button data-tab="volley">Volley</button>
     <button data-tab="badminton">Badminton</button>
@@ -341,13 +341,13 @@ textarea{background:var(--card2);border:1px solid var(--line);border-radius:9px;
     <div class="card" id="histList"></div>
   </section>
 
-  <!-- STATS -->
-  <section id="tab-stats" class="tab"><div id="statsRoot"></div></section>
+  <!-- COURSE -->
+  <section id="tab-run" class="tab"></section>
 
   <!-- OBJECTIFS -->
   <section id="tab-goals" class="tab">
     <div class="toolbar">
-      <div class="seg" id="goalFilter"><button data-c="" class="on">Tous</button><button data-c="cali">Calisthénie</button><button data-c="volley">Volley</button><button data-c="badminton">Badminton</button><button data-c="autre">Autre</button></div>
+      <div class="seg" id="goalFilter"><button data-c="" class="on">Tous</button><button data-c="cali">Calisthénie</button><button data-c="course">Course</button><button data-c="volley">Volley</button><button data-c="badminton">Badminton</button><button data-c="autre">Autre</button></div>
       <div class="sp"></div>
       <button class="btn primary" id="goalAdd">+ Nouvel objectif</button>
     </div>
@@ -522,11 +522,11 @@ const DEFAULT_EX=[
   ['Relevés de jambes','abdos','autre',3,'reps',10],['Crunchs','abdos','autre',1,'reps',20],['Gainage (planche)','abdos','autre',1,'time',45],['Gainage latéral dynamique droit','abdos','autre',2,'time',30],['Gainage latéral dynamique gauche','abdos','autre',2,'time',30],['Mountain climbers','abdos','autre',2,'time',30],['Hollow body','abdos','autre',3,'time',30],['L-sit','abdos','autre',4,'time',15]
 ];
 
-const CATS={cali:'Calisthénie',volley:'Volley',badminton:'Badminton',autre:'Autre'};
+const CATS={cali:'Calisthénie',course:'Course',volley:'Volley',badminton:'Badminton',autre:'Autre'};
 const KIND={match:'Match',tournoi:'Tournoi',entrainement:'Entraînement'};
 // couleurs de graphiques validées (fond sombre, daltonisme)
 const ZCOL={haut:'#e0702c',abdos:'#9468ea',jambes:'#14a898'};
-const SPORT_COL={cali:'#4f78e6',volley:'#e0702c',badminton:'#14a898'};
+const SPORT_COL={cali:'#4f78e6',course:'#d55181',volley:'#e0702c',badminton:'#14a898'};
 const SPORT_LBL={cali:'Calisthénie',volley:'Volley',badminton:'Badminton'};
 const SPORTS={
   volley:{label:'Volley',emoji:'🏐',color:SPORT_COL.volley,disc:['Indoor 6x6','Beach 2x2','4x4'],partner:'Équipe / partenaires',dur:90,scoreHint:'25-20, 22-25, 15-12',
@@ -570,13 +570,14 @@ function defaultState(){
     {id:uid(),name:'Mon EMOM (exemple)',savedAt:Date.now(),blocks:[{id:uid(),formatId:formats[0].id,name:'EMOM',engine:'emom',p:{...clone(formats[0].params),rounds:4},items:['Tractions','Pompes','Chin-up','Dips','Relevés de jambes','Gainage latéral dynamique droit','Gainage latéral dynamique gauche'].map(by)}]},
     {id:uid(),name:'Mon circuit (exemple)',savedAt:Date.now()-1,blocks:[{id:uid(),formatId:formats[1].id,name:'Circuit',engine:'circuit',p:{...clone(formats[1].params),rounds:4},items:['Tractions','Chin-up','Pompes','Squats','Dips','Gainage (planche)'].map(by)}]}
   ];
-  return {v:2,exercises,formats,saved,history:[],current:null,goals:defaultGoals(),sports:{volley:defaultSport('volley'),badminton:defaultSport('badminton')},mediaDrive:{},mediaTrash:[],
+  return {v:2,exercises,formats,saved,history:[],runs:[],current:null,goals:defaultGoals(),sports:{volley:defaultSport('volley'),badminton:defaultSport('badminton')},mediaDrive:{},mediaTrash:[],
     settings:{voice:true,voiceName:'',rate:1.05,preannounce:true,beeps:true,volume:0.6,prep:10,restBlocks:120,secPerRep:3},
     gen:{durMin:35,durMax:55,target:2.5,zoneW:{haut:2,abdos:1,jambes:1},offFormats:[],blocks:'auto'}};
 }
 function load(){try{const s=JSON.parse(localStorage.getItem(STORE_KEY));if(s&&Array.isArray(s.exercises)&&Array.isArray(s.formats))return normalize(s);}catch(e){}return null;}
 function normalize(s){const d=defaultState();s.settings={...d.settings,...(s.settings||{})};s.gen={...d.gen,...(s.gen||{})};s.gen.zoneW={...d.gen.zoneW,...(s.gen.zoneW||{})};s.saved=s.saved||[];s.history=s.history||[];s.current=s.current||null;
   if(!Array.isArray(s.goals))s.goals=defaultGoals();
+  if(!Array.isArray(s.runs))s.runs=[];
   if(!s.mediaDrive||typeof s.mediaDrive!=='object')s.mediaDrive={};if(!Array.isArray(s.mediaTrash))s.mediaTrash=[];
   s.sports=s.sports||{};
   for(const k in SPORTS){if(!s.sports[k])s.sports[k]=defaultSport(k);const sp=s.sports[k];sp.types=sp.types||[];sp.measures=sp.measures||[];sp.log=sp.log||[];}
@@ -1224,7 +1225,7 @@ function lineChart(pts,o={}){
   const X=(p,i)=>L+(byIdx?i/(pts.length-1):(p.x-x0)/(x1-x0))*(W-L-R);
   const Y=v=>T+(1-(v-y0)/(y1-y0))*(H-T-B);
   let s=`<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.label||'Courbe')}">`;
-  ticks.forEach(t=>{s+=`<line x1="${L}" x2="${W-R}" y1="${Y(t)}" y2="${Y(t)}" stroke="${G.grid}"/><text x="${L-6}" y="${Y(t)+4}" text-anchor="end">${fmtNum(t)}</text>`;});
+  ticks.forEach(t=>{s+=`<line x1="${L}" x2="${W-R}" y1="${Y(t)}" y2="${Y(t)}" stroke="${G.grid}"/><text x="${L-6}" y="${Y(t)+4}" text-anchor="end">${o.fmt?o.fmt(t):fmtNum(t)}</text>`;});
   (o.refs||[]).forEach(r=>{s+=`<line x1="${L}" x2="${W-R}" y1="${Y(r.y)}" y2="${Y(r.y)}" stroke="${r.ok?G.acc:'#5a6272'}" stroke-dasharray="4 4" stroke-width="1.5"/><text x="${W-R+5}" y="${Y(r.y)+4}" style="fill:${r.ok?G.acc:G.mut};font-weight:700">${fmtNum(r.y)}</text>`;});
   const xl=[0,pts.length-1];if(pts.length>4)xl.splice(1,0,Math.floor((pts.length-1)/2));
   xl.forEach(i=>{const p=pts[i];s+=`<text x="${X(p,i)}" y="${H-6}" text-anchor="${i===0?'start':i===pts.length-1?'end':'middle'}">${esc(p.xl||'')}</text>`;});
@@ -1275,73 +1276,143 @@ function showTip(t,x,y){tipEl.textContent=t;tipEl.classList.add('show');const r=
 document.addEventListener('mousemove',e=>{const t=e.target.closest&&e.target.closest('[data-tip]');if(t)showTip(t.getAttribute('data-tip'),e.clientX,e.clientY);else tipEl.classList.remove('show');});
 document.addEventListener('touchstart',e=>{const t=e.target.closest&&e.target.closest('[data-tip]');if(t){const p=e.touches[0];showTip(t.getAttribute('data-tip'),p.clientX,p.clientY);clearTimeout(tipEl._t);tipEl._t=setTimeout(()=>tipEl.classList.remove('show'),2600);}},{passive:true});
 
-/* ================= Activité globale ================= */
-function activities(){
-  const a=[];
-  state.history.forEach(h=>a.push({day:dayKey(h.date),sport:'cali',min:(h.real||0)/60,label:h.name}));
-  for(const k in SPORTS)state.sports[k].log.forEach(l=>a.push({day:l.date,sport:k,min:+l.duration||0,label:KIND[l.kind]+(l.opponent?' vs '+l.opponent:'')}));
-  return a;
+/* ================= Page Course ================= */
+const RUN_TYPES={footing:'Footing',fractionne:'Fractionné',seuil:'Tempo / seuil',longue:'Sortie longue',course:'Course officielle',trail:'Trail'};
+const RUN_REFS=[[5,'5 km'],[10,'10 km'],[21.0975,'Semi'],[42.195,'Marathon']];
+const RUI={chart:'pace',filter:''};
+function parseDur(s){s=String(s||'').trim().replace(/\s+/g,'');if(!s)return null;
+  let m=s.match(/^(\d+)[h:](\d{1,2})(?:[:'m](\d{1,2})(?:s|")?)?$/i);
+  if(m&&/h/i.test(s))return (+m[1])*3600+(+m[2])*60+(+(m[3]||0));
+  m=s.match(/^(\d+):(\d{1,2}):(\d{1,2})$/);if(m)return (+m[1])*3600+(+m[2])*60+(+m[3]);
+  m=s.match(/^(\d+)[:'m](\d{1,2})(?:s|")?$/i);if(m)return (+m[1])*60+(+m[2]);
+  m=s.replace(',','.').match(/^(\d+(?:\.\d+)?)(?:min)?$/i);if(m)return Math.round(parseFloat(m[1])*60);
+  return null;}
+const fmtPace=sec=>{if(!sec||!isFinite(sec))return '—';sec=Math.round(sec);return Math.floor(sec/60)+':'+pad2(sec%60);};
+const paceOf=r=>r.time/r.dist;
+const runDist=v=>(Math.round(v*100)/100).toLocaleString('fr-FR');
+// prédiction de Riegel : T2 = T1 × (D2/D1)^1.06
+const riegel=(r,d)=>r.time*Math.pow(d/r.dist,1.06);
+function runStats(){
+  const runs=state.runs.slice().sort((a,b)=>b.date.localeCompare(a.date)||(b.created||0)-(a.created||0));
+  const now=Date.now(),sum=(l,f)=>l.reduce((a,r)=>a+f(r),0),within=d=>runs.filter(r=>dayMs(r.date)>now-d*DAY);
+  const thisW=weekStart(now),prevW=dayKey(dayMs(thisW)-7*DAY),month=todayKey().slice(0,7);
+  const kmW=w=>sum(runs.filter(r=>weekStart(dayMs(r.date))===w),r=>r.dist);
+  // meilleure perf récente (90 j, ≥ 3 km) = celle qui prédit le meilleur 10 km
+  const base=within(90).filter(r=>r.dist>=3);
+  const ref=base.reduce((b,r)=>!b||riegel(r,10)<riegel(b,10)?r:b,null);
+  const bests=RUN_REFS.map(([d,l])=>{const c=runs.filter(r=>r.dist>=d*0.98);const b=c.reduce((x,r)=>!x||paceOf(r)<paceOf(x)?r:x,null);return {d,l,run:b,est:b?paceOf(b)*d:null};});
+  return {runs,thisW,prevW,month,kmW,ref,bests,
+    km:sum(runs,r=>r.dist),time:sum(runs,r=>r.time),
+    kmMonth:sum(runs.filter(r=>r.date.startsWith(month)),r=>r.dist),nMonth:runs.filter(r=>r.date.startsWith(month)).length,
+    km7:sum(within(7),r=>r.dist),km28:sum(within(28),r=>r.dist),n28:within(28).length,
+    pace30:(()=>{const l=within(30);const d=sum(l,r=>r.dist);return d?sum(l,r=>r.time)/d:null;})(),
+    longest:runs.reduce((b,r)=>!b||r.dist>b.dist?r:b,null),fastest:runs.filter(r=>r.dist>=3).reduce((b,r)=>!b||paceOf(r)<paceOf(b)?r:b,null)};
 }
-
-/* ================= Page Stats ================= */
-function renderStats(){
-  const root=$('#statsRoot');if(!root)return;
-  const acts=activities(),month=todayKey().slice(0,7),wk=lastWeeks(12);
-  // --- vue d'ensemble
-  const byWeek=new Map(wk.map(w=>[w,{cali:0,volley:0,badminton:0}]));
-  acts.forEach(a=>{const w=byWeek.get(weekStart(dayMs(a.day)));if(w)w[a.sport]+=a.min/60;});
-  const sp3=['cali','volley','badminton'];
-  const bars=wk.map(w=>{const o=byWeek.get(w);return {label:fmtDay(w,{day:'numeric',month:'numeric'}),segs:sp3.map(k=>({v:o[k],color:SPORT_COL[k]})),tip:`Semaine du ${fmtDay(w,{day:'numeric',month:'long'})}\n`+sp3.map(k=>`${SPORT_LBL[k]} : ${fmtH(o[k])}`).join('\n')};});
-  const counts=new Map();acts.forEach(a=>{const c=counts.get(a.day)||{n:0,tip:[]};c.n++;c.tip.push(`${SPORT_LBL[a.sport]} · ${a.label}${a.min?` (${fmtH(a.min/60)})`:''}`);counts.set(a.day,c);});
-  const wset=new Set(acts.map(a=>weekStart(dayMs(a.day))));let streak=0,w=dayMs(weekStart(Date.now()));if(!wset.has(dayKey(w)))w=dayMs(dayKey(w-7*DAY));while(wset.has(dayKey(w))){streak++;w=dayMs(dayKey(w-7*DAY));}
-  const mActs=acts.filter(a=>a.day.startsWith(month)),totH=acts.reduce((s,a)=>s+a.min,0)/60;
-  const last4=acts.filter(a=>dayMs(a.day)>=Date.now()-28*DAY).length;
-  let html=`<div class="sec-title">Vue d'ensemble · toutes activités</div>
-  ${kpis([[mActs.length,'activités ce mois'],[fmtH(mActs.reduce((s,a)=>s+a.min,0)/60),'de sport ce mois'],[streak+' sem.','série de semaines actives'],[fmtNum(last4/4),'activités / semaine (4 dern. sem.)'],[fmtH(totH),'de sport au total']])}
-  <div class="card" style="margin-top:12px"><h3>Heures de sport par semaine</h3>${legend(sp3.map(k=>[SPORT_COL[k],SPORT_LBL[k]]))}${barChart(bars,{label:'Heures par semaine',unit:' h'})}</div>
-  <div class="card"><h3>Calendrier d'activité</h3>${heatmap(counts)}<div class="legend">Moins ${['#222631','#4a5d17','#7a9c1f','#c8f53a'].map(c=>`<i style="background:${c};margin:0"></i>`).join('')} Plus</div></div>`;
-  // --- calisthénie
-  const H=state.history.slice().sort((a,b)=>a.date-b.date),done=H.filter(h=>h.done);
-  html+=`<div class="sec-title">Calisthénie</div>`;
-  if(!H.length)html+=`<div class="empty">Termine ta première séance avec le chrono (ou ajoute-la à la main dans <b>Séances</b>) pour voir tes stats ici.</div>`;
-  else{
-    const tot=H.reduce((s,h)=>s+(h.real||0),0),withI=H.filter(h=>h.avgDiff!=null),avgI=withI.length?withI.reduce((s,h)=>s+h.avgDiff,0)/withI.length:null;
-    const thisW=weekStart(Date.now()),prevW=dayKey(dayMs(thisW)-7*DAY);
-    const chargeOf=wk=>H.filter(h=>weekStart(h.date)===wk).reduce((s,h)=>s+(h.charge||0),0);
-    const cw=chargeOf(thisW),pw=chargeOf(prevW),delta=pw?Math.round((cw-pw)/pw*100):null;
-    const per8=H.filter(h=>h.date>=Date.now()-56*DAY).length/8;
-    html+=kpis([[done.length,'séances terminées'],[fmtH(tot/3600),'d\'entraînement'],[fmtMin(done.length?done.reduce((s,h)=>s+h.real,0)/done.length:0),'durée moyenne'],[avgI!=null?avgI.toFixed(1)+' / 4':'—','intensité moyenne'],[fmtNum(per8),'séances / semaine (8 sem.)'],[`${cw}${delta!=null?` <small class="${delta>=0?'up':'down'}" style="font-size:13px">${delta>=0?'▲':'▼'} ${Math.abs(delta)} %</small>`:''}`,'charge cette semaine vs la précédente']]);
-    const cb=wk.map(w=>{const v=chargeOf(w),n=H.filter(h=>weekStart(h.date)===w).length;return {label:fmtDay(w,{day:'numeric',month:'numeric'}),segs:[{v,color:SPORT_COL.cali}],tip:`Semaine du ${fmtDay(w,{day:'numeric',month:'long'})}\nCharge : ${v}\n${n} séance${n>1?'s':''}`};});
-    // zones
-    const z={haut:0,abdos:0,jambes:0};H.forEach(h=>{for(const k in (h.zoneSec||{}))z[k]=(z[k]||0)+h.zoneSec[k];});const zt=Object.values(z).reduce((a,b)=>a+b,0);
-    // formats
-    const fc={};H.forEach(h=>(h.formats||[]).forEach(f=>fc[f]=(fc[f]||0)+1));
-    // exercices
-    const ex={};H.forEach(h=>{for(const id in (h.vol||{})){const v=h.vol[id],e=ex[v.name]||(ex[v.name]={sets:0,reps:0,sec:0,ses:0});e.sets+=v.sets;e.reps+=v.reps;e.sec+=v.sec;e.ses++;}});
-    const top=Object.entries(ex).sort((a,b)=>b[1].sets-a[1].sets).slice(0,10);
-    // records
-    const longest=H.reduce((a,h)=>!a||h.real>a.real?h:a,null),heavy=H.filter(h=>h.charge!=null).reduce((a,h)=>!a||h.charge>a.charge?h:a,null);
-    const bestW=wk.map(w=>[w,chargeOf(w)]).sort((a,b)=>b[1]-a[1])[0];
-    html+=`<div class="card" style="margin-top:12px"><h3>Charge d'entraînement par semaine</h3><p class="small muted" style="margin:0">Charge = minutes d'effort × difficulté des exercices. Pratique pour voir si tu augmentes ou si tu récupères.</p>${barChart(cb,{label:'Charge par semaine'})}</div>
-    <div class="two"><div class="card"><h3>Répartition du travail</h3>${zt?`<div class="zstack">${Object.keys(ZONES).filter(k=>z[k]>0).map(k=>`<i style="width:${z[k]/zt*100}%;background:${ZCOL[k]}" data-tip="${ZONES[k].label} : ${Math.round(z[k]/zt*100)} %"></i>`).join('')}</div>${legend(Object.keys(ZONES).map(k=>[ZCOL[k],`${ZONES[k].short} ${Math.round((z[k]||0)/zt*100)} %`]))}`:'<div class="small muted">Disponible pour les séances faites avec le chrono.</div>'}
-      <h3 style="margin-top:18px">Formats les plus pratiqués</h3>${Object.keys(fc).length?hbars(Object.entries(fc).sort((a,b)=>b[1]-a[1]).map(([k,v])=>({label:ENGINES[k]?ENGINES[k].label:k,v,txt:v+' bloc'+(v>1?'s':'')})),SPORT_COL.cali):'<div class="small muted">—</div>'}</div>
-    <div class="card"><h3>Records</h3>
-      <div class="log"><div class="lm">Plus longue séance</div><b>${longest?fmtClock(longest.real):'—'}</b></div>
-      <div class="log"><div class="lm">Plus grosse charge</div><b>${heavy?heavy.charge:'—'}</b></div>
-      <div class="log"><div class="lm">Semaine la plus chargée (12 sem.)</div><b>${bestW&&bestW[1]?bestW[1]+' · '+fmtDay(bestW[0],{day:'numeric',month:'short'}):'—'}</b></div>
-      <div class="log"><div class="lm">Séances interrompues</div><b>${H.length-done.length}</b></div></div></div>
-    <div class="card" style="margin-top:14px"><h3>Volume par exercice</h3>${top.length?hbars(top.map(([n,e])=>({label:n,v:e.sets,txt:`${e.sets} séries${e.reps?` · ${e.reps} reps`:''}${e.sec?` · ${fmtH(e.sec/3600)}`:''}`})),SPORT_COL.cali):'<div class="small muted">Disponible pour les séances faites avec le chrono.</div>'}</div>`;
-  }
-  // --- objectifs
-  const gi=state.goals.map(g=>({g,i:goalInfo(g)}));const msAll=gi.flatMap(x=>x.i.ms.map(m=>({...m,g:x.g})));const msOk=msAll.filter(m=>m.ok);
-  const lastOk=msOk.filter(m=>m.date).sort((a,b)=>b.date.localeCompare(a.date))[0];
-  html+=`<div class="sec-title">Objectifs <button class="btn" data-go="goals">Voir →</button></div>`+(state.goals.length?kpis([[state.goals.length,'objectifs'],[`${msOk.length} / ${msAll.length}`,'paliers atteints'],[gi.filter(x=>x.i.ms.length&&x.i.ms.every(m=>m.ok)).length,'objectifs terminés'],[lastOk?`${fmtNum(lastOk.value)} <small style="font-size:13px">${esc(lastOk.g.unit)}</small>`:'—',lastOk?`dernier palier · ${esc(lastOk.g.title)} · ${fmtDay(lastOk.date,{day:'numeric',month:'short'})}`:'dernier palier atteint'],[msOk.filter(m=>m.proofs.length).length,'paliers prouvés en photo/vidéo']]):'<div class="empty">Aucun objectif pour l\'instant.</div>');
-  // --- sports
-  html+=`<div class="sec-title">Volley & badminton</div><div class="two">${['volley','badminton'].map(k=>{const st=sportStats(k),sp=state.sports[k],t=sp.types[0],mi=t?measureInfo(sp,t):{};const wp=st.V+st.D?Math.round(st.V/(st.V+st.D)*100)+' %':'—';
-    return `<div class="card linkcard" data-go="${k}"><h3>${SPORTS[k].emoji} ${SPORTS[k].label} <span class="muted small">→</span></h3>${kpis([[st.matches.length,'matchs'],[wp,'de victoires'],[fmtH(st.mins/60),'de pratique'],[mi.best!=null?`${fmtNum(mi.best)} <small style="font-size:13px">${esc(t.unit)}</small>`:'—',t?'record · '+esc(t.name):'—']])}</div>`;}).join('')}</div>`;
-  root.innerHTML=html;
+function runAdvice(st){
+  const out=[],cw=st.kmW(st.thisW),pw=st.kmW(st.prevW),avg4=st.km28/4;
+  if(!st.runs.length)return out;
+  // charge aiguë / chronique
+  if(st.km28>0){const ratio=st.km7/(avg4||1);
+    if(ratio>1.3)out.push(['⚠️',`Tu as couru ${runDist(st.km7)} km ces 7 derniers jours, soit ${Math.round(ratio*100)} % de ta moyenne (${runDist(avg4)} km/sem.). Au-delà de +30 %, le risque de blessure augmente : prévois du footing léger ou du repos.`]);
+    else if(ratio<0.6&&st.n28>=3)out.push(['💤',`Semaine plus calme (${runDist(st.km7)} km sur 7 j contre ${runDist(avg4)} km/sem. en moyenne). Parfait pour récupérer, ou reprends doucement.`]);}
+  // objectif de volume
+  const baseKm=Math.max(pw,avg4);
+  if(baseKm>0){const target=Math.round(baseKm*1.1*2)/2,left=Math.max(0,target-cw);
+    out.push(['📈',`Objectif de la semaine : <b>${runDist(target)} km</b> (+10 % max par rapport à ta base de ${runDist(baseKm)} km). ${left>0?`Encore ${runDist(left)} km à faire.`:'Objectif atteint ✅'}`]);}
+  // sortie longue
+  const wkRuns=st.runs.filter(r=>weekStart(dayMs(r.date))===st.thisW),avgD=st.n28?st.km28/st.n28:st.runs[0].dist;
+  if(!wkRuns.some(r=>r.type==='longue'||r.dist>=avgD*1.4)){const lg=Math.round(Math.min(avgD*1.5,(st.longest?st.longest.dist:avgD)*1.1)*2)/2;
+    out.push(['🏃',`Pas encore de sortie longue cette semaine : vise environ <b>${runDist(Math.max(lg,avgD))} km</b> en endurance, à allure facile${st.ref?` (${fmtPace(paceOf(st.ref)*Math.pow(10/st.ref.dist,0.06)+70)} /km ou plus lent)`:''}.`]);}
+  // équilibre facile / intense (80/20)
+  const recent=st.runs.filter(r=>dayMs(r.date)>Date.now()-28*DAY),hard=recent.filter(r=>r.type==='fractionne'||r.type==='seuil'||r.type==='course').length;
+  if(recent.length>=4){const pct=Math.round(hard/recent.length*100);
+    if(pct>30)out.push(['⚖️',`${pct} % de tes sorties récentes sont intenses. L'idéal est autour de 20 % : ajoute plutôt des footings faciles.`]);
+    else if(hard===0)out.push(['⚡',`Toutes tes sorties récentes sont en endurance. Ajoute une séance de qualité par semaine, par exemple 6 × 1 min rapide / 1 min trot, ou 3 × 8 min à allure seuil.`]);}
+  // régularité
+  const last=st.runs[0],gap=Math.round((Date.now()-dayMs(last.date))/DAY);
+  if(gap>=7)out.push(['📅',`Dernière sortie il y a ${gap} jours. Reprends avec un footing court et facile avant d'augmenter.`]);
+  return out;
 }
-$('#statsRoot').addEventListener('click',e=>{const t=e.target.closest('[data-go]');if(t)showTab(t.dataset.go);});
+function renderRun(){
+  const root=$('#tab-run');if(!root)return;
+  const st=runStats(),cw=st.kmW(st.thisW),pw=st.kmW(st.prevW),delta=pw?Math.round((cw-pw)/pw*100):null;
+  let h=`<div class="toolbar"><h2 style="margin:0">🏃 Course</h2><div class="sp"></div><button class="btn primary" data-act="addrun">+ Nouvelle sortie</button></div>`;
+  if(!st.runs.length){root.innerHTML=h+`<div class="empty">Ajoute ta première sortie avec « + Nouvelle sortie » : date, distance et temps.<br>Allure, volume par semaine, records, prédictions de temps et conseils de suivi se calculent tout seuls.</div>`;return;}
+  h+=kpis([[`${runDist(cw)} km${delta!=null?` <small class="${delta>=0?'up':'down'}" style="font-size:13px">${delta>=0?'▲':'▼'} ${Math.abs(delta)} %</small>`:''}`,'cette semaine vs la précédente'],
+    [runDist(st.kmMonth)+' km',`ce mois · ${st.nMonth} sortie${st.nMonth>1?'s':''}`],
+    [fmtPace(st.pace30)+' <small style="font-size:13px">/km</small>','allure moyenne (30 j)'],
+    [runDist(st.km28/4)+' km','par semaine (4 dern. sem.)'],
+    [runDist(st.km)+' km',`au total · ${st.runs.length} sortie${st.runs.length>1?'s':''} · ${fmtH(st.time/3600)}`],
+    [st.longest?runDist(st.longest.dist)+' km':'—','plus longue sortie']]);
+  // suivi
+  const adv=runAdvice(st);
+  if(adv.length)h+=`<div class="card" style="margin-top:12px"><h3>Mon suivi</h3>${adv.map(([i,t])=>`<div class="log"><div style="width:26px;flex:none;font-size:18px">${i}</div><div class="lm small" style="font-size:14px">${t}</div></div>`).join('')}</div>`;
+  // volume hebdo
+  const wk=lastWeeks(12);
+  const bars=wk.map(w=>{const l=st.runs.filter(r=>weekStart(dayMs(r.date))===w),km=l.reduce((a,r)=>a+r.dist,0);return {label:fmtDay(w,{day:'numeric',month:'numeric'}),segs:[{v:km,color:SPORT_COL.course}],tip:`Semaine du ${fmtDay(w,{day:'numeric',month:'long'})}\n${runDist(km)} km · ${l.length} sortie${l.length>1?'s':''}`};});
+  h+=`<div class="card" style="margin-top:12px"><h3>Kilomètres par semaine</h3>${barChart(bars,{label:'Kilomètres par semaine',unit:' km'})}</div>`;
+  // évolution
+  const ev=st.runs.slice().reverse().filter(r=>RUI.chart!=='pace'||r.dist>=1);
+  const pts=ev.map(r=>({x:dayMs(r.date),y:RUI.chart==='pace'?paceOf(r):r.dist,xl:fmtDay(r.date,{day:'numeric',month:'short'}),tip:`${fmtDay(r.date)} · ${RUN_TYPES[r.type]||''}\n${runDist(r.dist)} km en ${fmtClock(r.time)}\n${fmtPace(paceOf(r))} /km`}));
+  h+=`<div class="card"><div class="toolbar" style="margin:0"><h3 style="margin:0">Évolution</h3><div class="sp"></div><div class="seg">${[['pace','Allure'],['dist','Distance']].map(([k,l])=>`<button data-act="chart" data-c="${k}" class="${RUI.chart===k?'on':''}">${l}</button>`).join('')}</div></div>
+    ${RUI.chart==='pace'?'<p class="small muted" style="margin:6px 0 0">Allure en min/km : plus la courbe descend, plus tu cours vite.</p>':''}
+    ${lineChart(pts,{color:SPORT_COL.course,label:'Évolution',fmt:RUI.chart==='pace'?fmtPace:null,empty:'Encore une sortie et ta courbe apparaît.'})}</div>`;
+  // records + prédictions
+  const pred=st.ref?RUN_REFS.map(([d,l])=>{const t=riegel(st.ref,d);return {l,t,p:t/d};}):[];
+  h+=`<div class="two"><div class="card"><h3>Records</h3>
+      ${st.bests.map(b=>`<div class="log"><div class="lm">${b.l}${b.run&&b.run.dist>b.d*1.02?' <span class="muted small">(allure sur '+runDist(b.run.dist)+' km)</span>':''}</div><b>${b.run?fmtClock(b.est):'—'}</b></div>`).join('')}
+      <div class="log"><div class="lm">Allure la plus rapide (≥ 3 km)</div><b>${st.fastest?fmtPace(paceOf(st.fastest))+' /km':'—'}</b></div>
+      <div class="log"><div class="lm">Plus longue sortie</div><b>${st.longest?runDist(st.longest.dist)+' km':'—'}</b></div></div>
+    <div class="card"><h3>Prédictions</h3>${st.ref?`<p class="small muted" style="margin:0 0 4px">D'après ta meilleure sortie des 90 derniers jours (${runDist(st.ref.dist)} km en ${fmtClock(st.ref.time)}, le ${fmtDay(st.ref.date,{day:'numeric',month:'short'})}).</p>
+      <table class="hist"><thead><tr><th></th><th>Temps</th><th>Allure</th></tr></thead><tbody>${pred.map(p=>`<tr><td>${p.l}</td><td><b>${fmtClock(p.t)}</b></td><td>${fmtPace(p.p)} /km</td></tr>`).join('')}</tbody></table>
+      <h3 style="margin-top:16px">Mes allures d'entraînement</h3>${(()=>{const p10=pred[1].p,p5=pred[0].p;return [['Footing / sortie longue',`${fmtPace(p10+60)} – ${fmtPace(p10+90)}`],['Tempo / seuil',`${fmtPace(p10+5)} – ${fmtPace(p10+15)}`],['Fractionné court',`${fmtPace(p5-10)} – ${fmtPace(p5)}`]].map(([l,v])=>`<div class="log"><div class="lm">${l}</div><b>${v} /km</b></div>`).join('');})()}`
+      :'<div class="small muted">Ajoute une sortie d\'au moins 3 km dans les 90 derniers jours pour estimer tes temps sur 5 km, 10 km, semi et marathon.</div>'}</div></div>`;
+  // types
+  const byType={};st.runs.forEach(r=>{const t=byType[r.type]||(byType[r.type]={n:0,km:0});t.n++;t.km+=r.dist;});
+  h+=`<div class="card" style="margin-top:14px"><h3>Répartition par type</h3>${hbars(Object.entries(byType).sort((a,b)=>b[1].km-a[1].km).map(([k,o])=>({label:RUN_TYPES[k]||k,v:o.km,txt:`${runDist(o.km)} km · ${o.n} sortie${o.n>1?'s':''}`})),SPORT_COL.course)}</div>`;
+  // calendrier
+  const counts=new Map();st.runs.forEach(r=>{const c=counts.get(r.date)||{n:0,tip:[]};c.n++;c.tip.push(`${RUN_TYPES[r.type]||''} · ${runDist(r.dist)} km en ${fmtClock(r.time)}`);counts.set(r.date,c);});
+  h+=`<div class="card"><h3>Calendrier</h3>${heatmap(counts)}</div>`;
+  // historique
+  const fl=st.runs.filter(r=>!RUI.filter||r.type===RUI.filter);
+  h+=`<div class="sec-title">Historique</div><div class="seg" style="margin-bottom:10px">${[['','Tout'],...Object.entries(RUN_TYPES).filter(([k])=>byType[k])].map(([k,l])=>`<button data-act="filter" data-f="${k}" class="${RUI.filter===k?'on':''}">${l}</button>`).join('')}</div>
+  <div class="card">${fl.map((r,i)=>`${i===15?`<details><summary>Voir les ${fl.length-15} sorties plus anciennes</summary>`:''}<div class="log"><div class="ld">${fmtDay(r.date,{day:'numeric',month:'short'})}<br>${r.date.slice(0,4)}</div><div class="lm"><div class="lrow"><span class="kb">${RUN_TYPES[r.type]||'Sortie'}</span><b>${runDist(r.dist)} km</b><span>en ${fmtClock(r.time)}</span><span class="sc">${fmtPace(paceOf(r))} /km</span>${st.fastest===r?' <span class="ok small">allure record</span>':''}</div>
+    <div class="small muted" style="margin-top:3px">${[r.elev?'D+ '+r.elev+' m':'',r.hr?r.hr+' bpm moy.':'',r.rating!=null?`ressenti ${fmtNum(r.rating)}/10`:'',r.note?esc(r.note):''].filter(Boolean).join(' · ')}</div></div><button class="icon" data-act="editrun" data-id="${r.id}" title="Modifier">✎</button></div>`).join('')+(fl.length>15?'</details>':'')||'<div class="small muted">—</div>'}</div>`;
+  // objectifs
+  const goals=state.goals.filter(g=>g.cat==='course');
+  h+=`<div class="sec-title">Objectifs course <button class="btn" data-act="goals">Gérer →</button></div><div class="card">${goals.length?goals.map(g=>{const gi=goalInfo(g);return `<div class="log"><div class="lm"><b>${esc(g.title)}</b><div class="small muted">${gi.best!=null?`Meilleur : ${fmtNum(gi.best)} ${esc(g.unit)} · `:''}${gi.next?`prochain palier ${fmtNum(gi.next.value)} ${esc(g.unit)}`:'🏆 terminé'}</div><div class="zstack" style="height:8px;margin-top:6px;background:var(--card2)"><i style="width:${gi.prog*100}%;background:${G.acc};border-radius:99px"></i></div></div></div>`;}).join(''):'<div class="small muted">Aucun objectif course. Crée-en un dans <b>Objectifs</b> (ex. 10 km en moins de 50 min, catégorie Course).</div>'}</div>`;
+  root.innerHTML=h;
+}
+function runDialog(r){
+  const isNew=!r;r=r||{date:todayKey(),type:'footing'};
+  formDialog({title:isNew?'🏃 Nouvelle sortie':'🏃 Modifier la sortie',fields:[
+    {k:'date',label:'Date',type:'date',value:r.date,required:true},
+    {k:'type',label:'Type',type:'select',options:Object.entries(RUN_TYPES),value:r.type},
+    {k:'dist',label:'Distance (km)',type:'number',value:r.dist??'',min:0,max:500,required:true,placeholder:'10,5'},
+    {k:'time',label:'Temps (h:mm:ss ou mm:ss)',value:r.time?fmtClock(r.time):'',required:true,placeholder:'52:30'},
+    {k:'elev',label:'Dénivelé + (m, facultatif)',type:'number',value:r.elev??'',min:0},
+    {k:'hr',label:'FC moyenne (bpm, facultatif)',type:'number',value:r.hr??'',min:40,max:230},
+    {k:'rating',label:'Ressenti / 10 (facultatif)',type:'number',value:r.rating??'',min:1,max:10,full:true},
+    {k:'note',label:'Commentaire',type:'textarea',value:r.note||'',full:true,placeholder:'Parcours, météo, sensations…'}],
+    onDelete:isNew?null:()=>{if(!confirm('Supprimer cette sortie ?'))return false;state.runs=state.runs.filter(x=>x.id!==r.id);save();renderRun();},
+    onSave:v=>{
+      const t=parseDur(v.time);if(!t){toast('Temps invalide : écris par ex. 52:30 ou 1:05:00');return false;}
+      if(!(v.dist>0)){toast('Distance invalide');return false;}
+      const before=runStats().fastest;
+      const o=isNew?{id:uid(),created:Date.now()}:state.runs.find(x=>x.id===r.id);
+      Object.assign(o,{date:v.date,type:v.type,dist:v.dist,time:t,elev:v.elev||null,hr:v.hr||null,rating:v.rating!=null?clamp(v.rating,0,10):null,note:v.note});
+      if(isNew)state.runs.push(o);save();renderRun();
+      toast(isNew&&o.dist>=3&&before&&t/o.dist<paceOf(before)?'🎉 Nouvelle allure record !':`Sortie enregistrée · ${fmtPace(t/o.dist)} /km`);
+    }});
+}
+$('#tab-run').addEventListener('click',e=>{
+  const t=e.target.closest('[data-act]');if(!t)return;const a=t.dataset.act;
+  if(a==='addrun')runDialog(null);
+  if(a==='editrun')runDialog(state.runs.find(x=>x.id===t.dataset.id));
+  if(a==='chart'){RUI.chart=t.dataset.c;renderRun();}
+  if(a==='filter'){RUI.filter=t.dataset.f;renderRun();}
+  if(a==='goals'){goalFilter='course';$$('#goalFilter button').forEach(x=>x.classList.toggle('on',x.dataset.c==='course'));showTab('goals');}
+});
 
 /* ================= Page Objectifs ================= */
 let goalFilter='';
@@ -1736,10 +1807,10 @@ window.addEventListener('beforeunload',e=>{if(DRV.cfg.enabled&&tokenValid()&&(lo
 /* ================= Onglets ================= */
 function showTab(t){
   $$('#tabs button').forEach(b=>b.classList.toggle('active',b.dataset.tab===t));$$('.tab').forEach(s=>s.classList.toggle('active',s.id==='tab-'+t));window.scrollTo(0,0);
-  if(t==='stats')renderStats();if(t==='goals')renderGoals();if(t==='volley'||t==='badminton')renderSport(t);
+  if(t==='run')renderRun();if(t==='goals')renderGoals();if(t==='volley'||t==='badminton')renderSport(t);
 }
 $('#tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b)showTab(b.dataset.tab);});
-function renderAll(){renderGen();renderSessionView();renderExercises();renderFormats();renderSaved();renderSettings();renderStats();renderGoals();renderSportsAll();}
+function renderAll(){renderGen();renderSessionView();renderExercises();renderFormats();renderSaved();renderSettings();renderRun();renderGoals();renderSportsAll();}
 renderAll();save(false);driveInit();
 </script>
 </body>
