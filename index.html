@@ -45,7 +45,8 @@ h3{margin:0 0 10px;font-size:16px}
 label{display:block}
 .field{margin:14px 0}
 .lbl{font-size:13px;color:var(--mut);font-weight:600;margin-bottom:6px;display:block}
-input[type=number],input[type=text],select,.inp-txt{background:var(--card2);border:1px solid var(--line);border-radius:9px;padding:8px 10px;width:100%;outline:none}
+input[type=date]{color-scheme:dark;min-height:40px;-webkit-appearance:none;appearance:none}
+input[type=number],input[type=text],input[type=date],select,.inp-txt{background:var(--card2);border:1px solid var(--line);border-radius:9px;padding:8px 10px;width:100%;outline:none}
 input:focus,select:focus{border-color:var(--acc)}
 input[type=range]{width:100%;accent-color:var(--acc)}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
@@ -595,7 +596,7 @@ const SPORTS={
     types:[['Vitesse de smash','km/h'],['Ghosting 6 coins (10 tours)','s',true],['Détente verticale','cm'],['Points de classement','pts']]}
 };
 function defaultSport(key){return {types:SPORTS[key].types.map(([name,unit,lower])=>({id:uid(),name,unit,lower:!!lower})),measures:[],log:[]};}
-const defaultPlan=()=>({prefs:{cali:3,run:2,double:true,days:['','','','','','','']},items:[],prior:{}});
+const defaultPlan=()=>({prefs:{cali:3,run:2,caliMin:null,runMax:null,double:true,days:['','','','','','','']},items:[],prior:{}});
 function defaultGoals(){return [{id:uid(),title:'Tractions d\'affilée',cat:'cali',unit:'reps',lower:false,start:null,created:Date.now(),entries:[],milestones:[20,25,30].map(v=>({id:uid(),value:v,proofs:[]}))}];}
 
 /* ================= Utilitaires ================= */
@@ -1885,7 +1886,7 @@ function caliTemplates(n,legsBusy){
   const t=[[],['complet'],['hautabs','complet'],['haut','jambes','hautabs'],['haut','jambes','hautabs','complet'],['haut','jambes','hautabs','haut','complet']][clamp(n,0,5)].slice();
   return t.map(x=>x==='jambes'&&legsBusy>=3?{type:'complet',why:'Corps entier plutôt que jambes : tes autres sports les chargent déjà'}:{type:x});
 }
-function runDetails(runs,w){
+function runDetails(runs,w,max){
   const st=runStats(),before=k=>st.runs.filter(r=>r.date>=addDays(w,-k*7)&&r.date<w).reduce((a,r)=>a+r.dist,0);
   const recent=Math.max(before(1),before(4)/4),done=st.runs.filter(r=>weekOf(r.date)===w).reduce((a,r)=>a+r.dist,0);
   const tooMuch=before(4)>0&&before(1)>before(4)/4*1.3,left=recent*(tooMuch?1:1.1)-done;
@@ -1894,16 +1895,17 @@ function runDetails(runs,w){
   runs.forEach(r=>{
     if(left>0){let d=left*wt[r.type]/tot;if(r.type==='longue'&&st.longest)d=Math.min(d,Math.max(st.longest.dist*1.1,3));r.dist=Math.max(2,Math.round(d*2)/2);r.min=Math.round(r.dist*easy/60/5)*5||10;}
     else r.min={footing:30,fractionne:35,longue:45}[r.type];
-    r.note=r.type==='fractionne'?`10 min faciles, 6 × 1 min vite / 1 min trot${p10?` (vite ≈ ${fmtPace(riegel(st.ref,5)/5)} /km)`:''}, puis retour au calme`
+    if(max&&r.min>max){r.min=max;if(r.dist)r.dist=Math.max(1,Math.floor(max*60/easy*2)/2);}
+    r.note=r.type==='fractionne'?`${r.min<30?'5 min faciles, 4 ×':'10 min faciles, 6 ×'} 1 min vite / 1 min trot${p10?` (vite ≈ ${fmtPace(riegel(st.ref,5)/5)} /km)`:''}, puis retour au calme`
       :`Allure facile, tu dois pouvoir parler${p10?` (${fmtPace(p10+60)} à ${fmtPace(p10+90)} /km)`:''}`;
   });
 }
-function caliSession(type,easier){
+function caliSession(type,easier,goal){
   const g=state.gen,c=CALI_TYPES[type]||CALI_TYPES.complet;
-  const s=buildSession({...g,zoneW:c.zoneW,target:easier?Math.max(1.25,g.target-0.5):g.target});
+  const s=buildSession({...g,...(goal?{durMin:goal-2,durMax:goal+2}:{}),zoneW:c.zoneW,target:easier?Math.max(1.25,g.target-0.5):g.target});
   if(s)s.name=c.label;return s;
 }
-const setSession=(p,easier)=>{const s=caliSession(p.type,easier);p.ses=s;p.min=s?Math.round(computeStats(s).total/60):Math.round((state.gen.durMin+state.gen.durMax)/2);};
+const setSession=(p,easier)=>{const s=caliSession(p.type,easier,p.goal);p.ses=s;p.min=s?Math.round(computeStats(s).total/60):Math.round((state.gen.durMin+state.gen.durMax)/2);};
 function planScore(L,U,N,M,mov,prevL,nextL,nextMatch,from){
   let sc=0;
   for(let i=from;i<7;i++){
@@ -1953,23 +1955,25 @@ function buildPlan(w,pr){
     if(sc<bs){bs=sc;best=mov.map(m=>m.day);if(sc===0)break;}
   }
   const items=best?mov.map((m,i)=>({id:uid(),date:addDays(w,best[i]),sport:m.sport,type:m.type,...(m.why?{why:m.why}:{}),day:best[i]})):[];
-  items.sort((a,b)=>a.day-b.day);runDetails(items.filter(p=>p.sport==='course'),w);
-  items.filter(p=>p.sport==='cali').forEach(p=>{const eve=p.day<6?M[p.day+1]:nextMatch;if(eve)p.why='Intensité allégée : match le lendemain';setSession(p,eve);});
+  items.sort((a,b)=>a.day-b.day);runDetails(items.filter(p=>p.sport==='course'),w,pr.runMax);
+  items.filter(p=>p.sport==='cali').forEach(p=>{const eve=p.day<6?M[p.day+1]:nextMatch;if(eve)p.why='Intensité allégée : match le lendemain';if(pr.caliMin)p.goal=pr.caliMin;setSession(p,eve);});
   items.forEach(p=>delete p.day);
   return {items:[...fixed,...items],dropped:wanted-nc-nr};
 }
 function planDialog(w){
   const pr=state.plan.prefs,opts=[['','Libre'],['rest','Repos'],...['volley','badminton'].flatMap(s=>['entrainement','match'].map(k=>[`${s}:${k}`,`${SPORT_NAME[s]} ${k==='match'?'match':'entr.'}`]))];
-  const today=todayKey(),nb=[0,1,2,3,4,5].map(n=>[n,n?`${n} séance${n>1?'s':''}`:'Aucune']);
+  const today=todayKey(),nb=[0,1,2,3,4,5].map(n=>[n,n?`${n} séance${n>1?'s':''}`:'Aucune']),mins=(l,v)=>[...new Set([...l,...(v?[v]:[])])].sort((a,b)=>a-b).map(n=>[n,n+' min']),g=state.gen;
   formDialog({title:`Programme du ${fmtDay(w,{day:'numeric',month:'short'})} au ${fmtDay(addDays(w,6),{day:'numeric',month:'short'})}`,submit:'Créer',fields:[
     {k:'cali',label:'💪 Calisthénie',type:'select',options:nb,value:pr.cali},
     {k:'run',label:'🏃 Course',type:'select',options:nb,value:pr.run},
+    {k:'caliMin',label:'Durée calisthénie',type:'select',options:[['',`${g.durMin} à ${g.durMax} min`],...mins([20,30,40,45,50,60,75,90],pr.caliMin)],value:pr.caliMin??'',showIf:v=>v.cali!=='0'},
+    {k:'runMax',label:'Durée max course',type:'select',options:[['','Selon mes km'],...mins([20,30,40,45,60,75,90,120],pr.runMax)],value:pr.runMax??'',showIf:v=>v.run!=='0'},
     ...DAYS.map((d,i)=>({k:'d'+i,label:`${d} ${fmtDay(addDays(w,i),{day:'numeric',month:'short'})}${addDays(w,i)<today?' (passé)':''}`,type:'select',options:opts,value:pr.days[i]})),
     {k:'double',label:'2 activités par jour',type:'select',options:[['1','Oui, si besoin'],['0','Non']],value:pr.double?'1':'0'}],
-    extra:'<p class="full small muted" style="margin:12px 0 0">Indique tes jours fixes de volley, de badminton et de repos. Le site place la calisthénie et la course autour.</p>',
+    extra:'<p class="full small muted" style="margin:12px 0 0">Indique tes jours de volley, de badminton et de repos. La durée de calisthénie comprend l\'échauffement.</p>',
     onSave:v=>{
       if(state.plan.items.some(p=>weekOf(p.date)===w)&&!confirm('Remplacer le programme de cette semaine ?'))return false;
-      const prefs={cali:+v.cali,run:+v.run,double:v.double==='1',days:DAYS.map((_,i)=>v['d'+i])};
+      const prefs={cali:+v.cali,run:+v.run,caliMin:+v.caliMin||null,runMax:+v.runMax||null,double:v.double==='1',days:DAYS.map((_,i)=>v['d'+i])};
       state.plan.prefs=prefs;
       const old=addDays(w,-84),keep=state.plan.items.filter(p=>weekOf(p.date)!==w&&p.date>old);
       state.plan.items=keep;const r=buildPlan(w,prefs);state.plan.items=[...keep,...r.items];
@@ -1980,7 +1984,7 @@ function planDialog(w){
 }
 function planItemDialog(p,date){
   const isNew=!p;p=p||{date:date||todayKey(),sport:'cali',type:'complet',min:null};
-  const kinds=Object.entries(KIND);
+  const kinds=Object.entries(KIND),date0=p.date,goal0=p.sport==='cali'&&p.min?p.min:state.plan.prefs.caliMin||Math.round((state.gen.durMin+state.gen.durMax)/2);
   formDialog({title:isNew?'Ajouter au programme':'Modifier la séance prévue',fields:[
     {k:'date',label:'Date',type:'date',value:p.date,required:true},
     {k:'sport',label:'Sport',type:'select',options:Object.entries(SPORT_NAME),value:p.sport},
@@ -1988,17 +1992,18 @@ function planItemDialog(p,date){
     {k:'tr',label:'Type de sortie',type:'select',full:true,options:Object.entries(RUN_TYPES),value:p.sport==='course'?p.type:'footing',showIf:v=>v.sport==='course'},
     {k:'tb',label:'Type',type:'select',full:true,options:kinds,value:isBall(p.sport)?p.type:'entrainement',showIf:v=>isBall(v.sport)},
     {k:'dist',label:'Distance (km, facultatif)',type:'number',min:0,value:p.dist??'',showIf:v=>v.sport==='course'},
-    {k:'min',label:'Durée (min)',type:'number',min:5,max:600,value:p.min??45,showIf:v=>v.sport!=='cali'},
+    {k:'min',label:'Durée (min)',type:'number',min:5,max:600,value:p.sport==='cali'?45:p.min??45,showIf:v=>v.sport!=='cali'},
+    {k:'goal',label:state.settings.warmup?'Durée (min, échauffement compris)':'Durée (min)',type:'number',min:15,max:180,full:true,value:goal0,showIf:v=>v.sport==='cali'},
     {k:'note',label:'Note (facultatif)',value:p.note||'',full:true}],
     onDelete:isNew?null:()=>{state.plan.items=state.plan.items.filter(x=>x.id!==p.id);save();renderWeek();},
     onSave:v=>{
       const type=v.sport==='cali'?v.tc:v.sport==='course'?v.tr:v.tb,o=isNew?{id:uid()}:state.plan.items.find(x=>x.id===p.id);if(!o)return;
-      const changed=isNew||o.sport!==v.sport||o.type!==type;
+      const goal=clamp(Math.round(v.goal||goal0),15,180),changed=isNew||o.sport!==v.sport||o.type!==type||(v.sport==='cali'&&goal!==goal0);
       Object.assign(o,{date:v.date,sport:v.sport,type,note:v.note});
-      if(changed||o.date!==p.date)delete o.why;
-      if(v.sport==='cali'){delete o.dist;if(changed||!o.ses)setSession(o,false);}
-      else{delete o.ses;o.min=v.min||45;if(v.sport==='course'&&v.dist)o.dist=v.dist;else delete o.dist;}
-      if(isNew)state.plan.items.push(o);save();renderWeek();toast(isNew?'Ajouté au programme':'Programme modifié');
+      if(changed||v.date!==date0)delete o.why;
+      if(v.sport==='cali'){delete o.dist;if(changed||!o.ses){o.goal=goal;const eve=state.plan.items.some(x=>x.date===addDays(o.date,1)&&isMatch(x));if(eve)o.why='Intensité allégée : match le lendemain';setSession(o,eve);}}
+      else{delete o.ses;delete o.goal;o.min=v.min||45;if(v.sport==='course'&&v.dist)o.dist=v.dist;else delete o.dist;}
+      if(isNew)state.plan.items.push(o);save();renderWeek();toast(v.sport==='cali'&&changed&&Math.abs(o.min-goal)>4?`Durée la plus proche possible : ${o.min} min`:isNew?'Ajouté au programme':'Programme modifié');
     }});
 }
 
