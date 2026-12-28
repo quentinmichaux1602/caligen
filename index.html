@@ -462,7 +462,7 @@ textarea{background:var(--card2);border:1px solid var(--line);border-radius:9px;
           <li><b>Clients → Create client</b> : type <b>Application Web</b>. Dans <b>Origines JavaScript autorisées</b>, ajoute <code id="drvOrigin">https://TONPSEUDO.github.io</code> (sans /caligen, sans / final). <b>Créer</b>, puis copie l'<b>ID client</b>.</li>
           <li>Colle l'ID ci-dessus et clique <b>Connecter Google Drive</b>. Google affiche « application non validée » : clique <b>Continuer</b>, puis autorise l'accès.</li>
         </ol>
-        <p class="small muted">Le site n'a accès qu'aux fichiers qu'il crée lui-même (dossier <b>CaliGen</b> de ton Drive), jamais au reste de ton Drive. Les réglages Google peuvent mettre quelques minutes à s'appliquer.</p>
+        <p class="small muted">Le site n'a accès qu'aux fichiers qu'il crée lui-même (dossier <b>CaliGen</b> de ton Drive), jamais au reste de ton Drive. Tu peux déplacer ce dossier où tu veux dans ton Drive, le site le retrouve. Les réglages Google peuvent mettre quelques minutes à s'appliquer.</p>
       </details>
     </div>
     <div class="card">
@@ -2171,13 +2171,19 @@ async function gfetch(url,opt={}){
   return r;
 }
 function multipart(meta,blob){const b='caligen'+Math.random().toString(36).slice(2);return {type:`multipart/related; boundary=${b}`,body:new Blob([`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: ${blob.type||'application/octet-stream'}\r\n\r\n`,blob,`\r\n--${b}--`])};}
-async function dFind(name,parent,folder){
-  const q=[`name='${name.replace(/\\/g,'\\\\').replace(/'/g,"\\'")}'`,'trashed=false',`'${parent||'root'}' in parents`];if(folder)q.push("mimeType='application/vnd.google-apps.folder'");
-  const r=await gfetch(`${GAPI}/files?q=${encodeURIComponent(q.join(' and '))}&fields=files(id,name,modifiedTime)&orderBy=modifiedTime%20desc&pageSize=10&spaces=drive`);
+// Cherche dans tout le Drive, pas à un endroit fixe : le site ne voit que ses propres fichiers, et tu peux donc déplacer son dossier où tu veux.
+async function dFind(name,folder){
+  const q=[`name='${name.replace(/\\/g,'\\\\').replace(/'/g,"\\'")}'`,'trashed=false'];if(folder)q.push("mimeType='application/vnd.google-apps.folder'");
+  const r=await gfetch(`${GAPI}/files?q=${encodeURIComponent(q.join(' and '))}&fields=files(id,name,modifiedTime,parents)&orderBy=modifiedTime%20desc&pageSize=10&spaces=drive`);
   return ((await r.json()).files||[])[0]||null;
 }
+async function dDataFile(){ // la sauvegarde la plus récente ; à défaut, celle déjà connue de cet appareil (la recherche Google a parfois du retard)
+  const f=await dFind(DATA_NAME);if(f||!DRV.cfg.fileId)return f;
+  try{const k=await (await gfetch(`${GAPI}/files/${DRV.cfg.fileId}?fields=id,modifiedTime,parents,trashed`)).json();return k.trashed?null:k;}
+  catch(e){if(/^Drive 404/.test(e.message))return null;throw e;}
+}
 async function dFolder(name,parent){
-  const f=await dFind(name,parent,true);if(f)return f.id;
+  const f=await dFind(name,true);if(f)return f.id;
   const r=await gfetch(`${GAPI}/files?fields=id`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,mimeType:'application/vnd.google-apps.folder',parents:[parent||'root']})});
   return (await r.json()).id;
 }
@@ -2206,8 +2212,9 @@ async function driveSync(interactive){
     await tokP;
     DRV.cfg.enabled=true;saveCfg();
     if(!DRV.cfg.email){try{const r=await gfetch(`${GAPI}/about?fields=user(emailAddress)`);DRV.cfg.email=(await r.json()).user.emailAddress;saveCfg();}catch(e){if(e.message==='needauth')throw e;}}
-    const folder=await dFolder(FOLDER_NAME);
-    const file=await dFind(DATA_NAME,folder);
+    const file=await dDataFile();
+    const home=async()=>(file&&file.parents&&file.parents[0])||dFolder(FOLDER_NAME); // le dossier où se trouve la sauvegarde
+    if(file&&file.id!==DRV.cfg.fileId){DRV.cfg.fileId=file.id;saveCfg();}
     // 1. récupérer la version Drive si elle a changé
     if(file&&file.modifiedTime!==DRV.cfg.remoteRev){
       const remote=await (await gfetch(`${GAPI}/files/${file.id}?alt=media`)).json();
@@ -2224,7 +2231,7 @@ async function driveSync(interactive){
     // 2. envoyer les photos / vidéos pas encore sur Drive
     const pend=allMediaRefs().filter(id=>!state.mediaDrive[id]);
     if(pend.length){
-      const mf=await dFolder(MEDIA_FOLDER,folder);let n=0;
+      const mf=await dFolder(MEDIA_FOLDER,await home());let n=0;
       for(const id of pend){const rec=await mediaGet(id).catch(()=>null);if(!rec)continue;setSync('busy',`☁ Envoi ${++n}/${pend.length}…`);state.mediaDrive[id]=await dUploadMedia(rec,mf);state.updatedAt=Date.now();save(false);}
     }
     // 3. mettre à la corbeille Drive les médias supprimés
@@ -2238,8 +2245,8 @@ async function driveSync(interactive){
       const stamp=state.updatedAt||Date.now();state.updatedAt=stamp;
       const body=new Blob([JSON.stringify(state)],{type:'application/json'});let r;
       if(file)r=await gfetch(`${GUP}/files/${file.id}?uploadType=media&fields=id,modifiedTime`,{method:'PATCH',headers:{'Content-Type':'application/json'},body});
-      else{const mp=multipart({name:DATA_NAME,parents:[folder],mimeType:'application/json'},body);r=await gfetch(`${GUP}/files?uploadType=multipart&fields=id,modifiedTime`,{method:'POST',headers:{'Content-Type':mp.type},body:mp.body});}
-      const j=await r.json();DRV.cfg.remoteRev=j.modifiedTime;DRV.cfg.syncedAt=stamp;save(false);
+      else{const mp=multipart({name:DATA_NAME,parents:[await home()],mimeType:'application/json'},body);r=await gfetch(`${GUP}/files?uploadType=multipart&fields=id,modifiedTime`,{method:'POST',headers:{'Content-Type':mp.type},body:mp.body});}
+      const j=await r.json();DRV.cfg.fileId=j.id;DRV.cfg.remoteRev=j.modifiedTime;DRV.cfg.syncedAt=stamp;save(false);
     }
     DRV.cfg.lastSync=Date.now();saveCfg();setSync('ok');
     if(allMediaRefs().length)renderGoals();
